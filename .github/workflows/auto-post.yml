@@ -1,16 +1,19 @@
 # Auto-post project update
 #
-# On every merge to `main`, the shared e4-efficiency composite action drafts a
-# short in-voice post about the change, screenshots the deployed Storybook, and
-# publishes it to X. See the skill README + actions/auto-post/README.md for the
-# full input list.
+# Weekly batching is on. A push to `main` still starts this workflow, but the
+# shared e4-efficiency composite action exits without posting. The Saturday
+# schedule (or a manual run) looks at merges since the last post, drafts a
+# short in-voice post about the single most marketable change, screenshots the
+# deployed Storybook, and publishes it to X. See the skill README +
+# actions/auto-post/README.md for the full input list.
 #
 # Secrets required (repo Settings -> Secrets and variables -> Actions):
 #   GEMINI_API_KEY, X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET
 #
-# Escape hatch: to land a commit WITHOUT auto-posting about it (e.g. the commit
-# that adds this workflow), include `[skip post]` in the commit message. Normal
-# commits post as usual; release.yml still runs either way.
+# Escape hatch: `[skip post]` in a commit message still suppresses that commit
+# if a push run would otherwise consider it. With batching on, pushes do not
+# publish; the Saturday run picks from merges since the last post. Release.yml
+# still runs either way.
 #
 # If a local push is ever rejected (something landed on main first — the
 # release bot, another change), resolve it with `git pull --rebase`, not a
@@ -23,9 +26,11 @@ on:
   push:
     branches: [main]
     paths-ignore: ['.github/auto-post/history.jsonl']
+  schedule:
+    - cron: '0 14 * * 6' # Saturday morning ET
   workflow_dispatch:
     inputs:
-      sha: { required: true, type: string }
+      sha: { required: false, type: string }
       dry-run: { required: false, type: boolean, default: false }
       before-sha: { required: false, type: string, default: '' }
 permissions:
@@ -37,7 +42,7 @@ concurrency:
 jobs:
   post:
     # Skip when the pushed commit opts out with `[skip post]`; null on
-    # workflow_dispatch (backfill), where contains() is false so the job runs.
+    # schedule and workflow_dispatch, where contains() is false so the job runs.
     if: ${{ !contains(github.event.head_commit.message, '[skip post]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -56,6 +61,7 @@ jobs:
           post-scorer-license-key: ${{ secrets.POST_SCORER_LICENSE_KEY }}
           homepage-url: https://e4-components.vercel.app
           routes: '["/?path=/story/welcome--start"]'
+          batch-posts: 'true'
           sha: ${{ github.event.inputs.sha }}
           before-sha: ${{ github.event.inputs.before-sha || github.event.before }}
           dry-run: ${{ github.event.inputs.dry-run }}
