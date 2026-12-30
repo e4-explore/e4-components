@@ -1,67 +1,37 @@
-# Auto-post project update
+# Draft weekly X post
 #
-# Weekly batching is on. A push to `main` still starts this workflow, but the
-# shared e4-efficiency composite action exits without posting. The Saturday
-# schedule (or a manual run) looks at merges since the last post, drafts a
-# short in-voice post about the single most marketable change, screenshots the
-# deployed Storybook, and publishes it to X. See the skill README +
-# actions/auto-post/README.md for the full input list.
+# Saturday, or a manual run, picks the single most marketable change since the
+# last pick and opens an x-draft issue with a tap-to-post link. Nothing is
+# published through the X API. Merges to main do not start this workflow.
 #
-# Secrets required (repo Settings -> Secrets and variables -> Actions):
-#   GEMINI_API_KEY, X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET
-#
-# Escape hatch: `[skip post]` in a commit message still suppresses that commit
-# if a push run would otherwise consider it. With batching on, pushes do not
-# publish; the Saturday run picks from merges since the last post. Release.yml
-# still runs either way.
-#
-# If a local push is ever rejected (something landed on main first — the
-# release bot, another change), resolve it with `git pull --rebase`, not a
-# plain `git pull`. A merge commit's diff reflects whichever side wasn't
-# already on the branch, which can make the draft describe the wrong change;
-# `before-sha` below is a second line of defense against that, but rebasing
-# avoids creating the merge commit in the first place.
-name: Auto-post project update
+# Secret used: GEMINI_API_KEY. Draft mode still runs without it, using a
+# template draft. X API secrets are not used.
+name: Draft weekly X post
 on:
-  push:
-    branches: [main]
-    paths-ignore: ['.github/auto-post/history.jsonl']
   schedule:
-    - cron: '0 14 * * 6' # Saturday morning ET
+    - cron: '0 14 * * 6'
   workflow_dispatch:
     inputs:
-      sha: { required: false, type: string }
       dry-run: { required: false, type: boolean, default: false }
-      before-sha: { required: false, type: string, default: '' }
 permissions:
   contents: write
   pull-requests: read
+  issues: write
 concurrency:
   group: auto-post
   cancel-in-progress: false
 jobs:
-  post:
-    # Skip when the pushed commit opts out with `[skip post]`; null on
-    # schedule and workflow_dispatch, where contains() is false so the job runs.
-    if: ${{ !contains(github.event.head_commit.message, '[skip post]') }}
+  draft:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - uses: e4-explore/e4-efficiency/actions/auto-post@v1
         with:
+          mode: draft
+          batch-posts: 'true'
           gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
-          x-api-key: ${{ secrets.X_API_KEY }}
-          x-api-secret: ${{ secrets.X_API_SECRET }}
-          x-access-token: ${{ secrets.X_ACCESS_TOKEN }}
-          x-access-token-secret: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
-          # Unlocks the paid pre-post optimizer (@e4/post-scorer-pro). Without
-          # this secret the free scorer still logs the score + weak spots.
-          post-scorer-license-key: ${{ secrets.POST_SCORER_LICENSE_KEY }}
           homepage-url: https://e4-components.vercel.app
           routes: '["/?path=/story/welcome--start"]'
-          batch-posts: 'true'
-          sha: ${{ github.event.inputs.sha }}
-          before-sha: ${{ github.event.inputs.before-sha || github.event.before }}
           dry-run: ${{ github.event.inputs.dry-run }}
