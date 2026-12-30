@@ -1,0 +1,63 @@
+# Claude: tag @claude to have Claude build a change and open a pull request
+#
+# Tag @claude in a new issue (title or body), an issue comment, a PR comment,
+# a PR review or a PR review comment. Claude reads this repo's CLAUDE.md, works
+# on a claude/ branch, opens a pull request and reports back in a comment.
+# It never merges; merging stays with the repo owner.
+#
+# Who can start a run: only the repo owner (e4-explore). The job-level `if`
+# below skips everyone else before a runner starts, so outside users on a
+# public repo can't spend the Claude subscription. Comments from other people
+# are also left out of what Claude reads (include_comments_by_actor).
+#
+# Secret used: CLAUDE_CODE_OAUTH_TOKEN, made with `claude setup-token`. Runs
+# use the Claude subscription, not pay-per-token API billing.
+#
+# Kept apart from the Saturday "Draft weekly X post" workflow (auto-post.yml):
+# different name, its own concurrency group, no schedule, and x-draft issues
+# are skipped.
+name: Claude
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+  pull_request_review_comment:
+    types: [created]
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  id-token: write
+  actions: read
+concurrency:
+  group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  claude:
+    if: >-
+      github.actor == github.repository_owner &&
+      github.event.sender.login == github.repository_owner &&
+      (
+        (github.event_name == 'issues' &&
+          !contains(github.event.issue.labels.*.name, 'x-draft') &&
+          (contains(github.event.issue.title, '@claude') || contains(github.event.issue.body, '@claude'))) ||
+        (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
+        (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude')) ||
+        (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude'))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          include_comments_by_actor: ${{ github.repository_owner }},claude[bot]
+          claude_args: |
+            --allowedTools "Bash(gh pr create:*),Bash(gh pr view:*),Bash(gh pr list:*)"
+            --append-system-prompt "Follow this repository's CLAUDE.md and AGENTS.md. When you change code, commit to your claude/ branch, push it, then open a pull request against the default branch with gh pr create, linking the issue (for example Closes #123), and put the PR link in your comment. Never merge, never push to the default branch, and never publish to X or any other outside service."
